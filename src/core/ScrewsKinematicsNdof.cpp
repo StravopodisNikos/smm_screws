@@ -2345,6 +2345,9 @@ Eigen::Matrix<float, 6, Eigen::Dynamic> ScrewsKinematicsNdof::getDtBodyJacobianT
     return out;
 }
 
+/*
+// Method removed because no rotaional elements are considered.
+
 void ScrewsKinematicsNdof::computeDtHybridJacobianTCP()
 {
     // =========================================================================
@@ -2530,6 +2533,120 @@ void ScrewsKinematicsNdof::computeDtHybridJacobianTCP()
         }
     }
 }
+*/
+void ScrewsKinematicsNdof::computeDtHybridJacobianTCP()
+{
+    // ============================================================
+    // Analytical time derivative of the TCP hybrid Jacobian.
+    //
+    // Screw convention: [v; w]
+    //
+    // For each column j:
+    //
+    //   dv_j = w_prev x v_j
+    //        + w_j x (p_dot_tcp - v_prev)
+    //
+    //   dw_j = w_prev x w_j
+    //
+    // where:
+    //
+    //   V_prev = sum_{k<j} Jh.col(k) * qdot(k)
+    //
+    // All quantities are expressed in the base orientation,
+    // with linear velocity evaluated at the TCP origin.
+    //
+    // Prerequisites:
+    //   ForwardKinematicsTCP()
+    //   computeBodyJacobiansFrames1() or Frames2()
+    //   computeHybridJacobianTCP()
+    //   Updated joint velocities
+    // ============================================================
+
+    _dJh_tcp.setZero();
+    dJop.setZero();
+
+    _is_dt_operational_jacobian_valid = false;
+
+    if (_dof <= 0 || _dof > MAX_DOF) {
+        std::cerr
+            << "[computeDtHybridJacobianTCP] Invalid DOF\n";
+        return;
+    }
+
+    if (!_ptr2abstract_ndof) {
+        std::cerr
+            << "[computeDtHybridJacobianTCP] "
+            << "Robot model pointer is null\n";
+        return;
+    }
+
+    if (!_is_operational_jacobian_valid) {
+        std::cerr
+            << "[computeDtHybridJacobianTCP] "
+            << "Hybrid Jacobian is not valid\n";
+        return;
+    }
+
+    // ------------------------------------------------------------
+    // 1. TCP hybrid velocity: Vh = Jh * qdot
+    // ------------------------------------------------------------
+
+    Eigen::Matrix<float, 6, 1> Vh_tcp =
+        Eigen::Matrix<float, 6, 1>::Zero();
+
+    for (int j = 0; j < _dof; ++j) {
+        Vh_tcp += _Jh_tcp.col(j) * _joint_vel[j];
+    }
+
+    const Eigen::Vector3f p_dot_tcp =
+        Vh_tcp.head<3>();
+
+    // ------------------------------------------------------------
+    // 2. Accumulated hybrid velocity from preceding joints
+    // ------------------------------------------------------------
+
+    Eigen::Matrix<float, 6, 1> Vh_prev =
+        Eigen::Matrix<float, 6, 1>::Zero();
+
+    // ------------------------------------------------------------
+    // 3. Compute each Jacobian derivative column
+    // ------------------------------------------------------------
+
+    for (int j = 0; j < _dof; ++j)
+    {
+        const Eigen::Vector3f v_j =
+            _Jh_tcp.col(j).head<3>();
+
+        const Eigen::Vector3f w_j =
+            _Jh_tcp.col(j).tail<3>();
+
+        const Eigen::Vector3f v_prev =
+            Vh_prev.head<3>();
+
+        const Eigen::Vector3f w_prev =
+            Vh_prev.tail<3>();
+
+        // Translational Jacobian derivative
+        const Eigen::Vector3f dv_j =
+            w_prev.cross(v_j)
+            + w_j.cross(p_dot_tcp - v_prev);
+
+        // Angular Jacobian derivative
+        const Eigen::Vector3f dw_j =
+            w_prev.cross(w_j);
+
+        _dJh_tcp.col(j).head<3>() = dv_j;
+        _dJh_tcp.col(j).tail<3>() = dw_j;
+
+        // Populate public operational Jacobian derivative
+        dJop.col(j) = _dJh_tcp.col(j);
+
+        // Include current joint contribution for next iteration
+        Vh_prev += _Jh_tcp.col(j) * _joint_vel[j];
+    }
+
+    _is_dt_operational_jacobian_valid = true;
+}
 
 Eigen::Matrix<float, 6, Eigen::Dynamic> ScrewsKinematicsNdof::getDtHybridJacobianTCP() const
 {
@@ -2666,7 +2783,8 @@ Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>
 ScrewsKinematicsNdof::computeAbMatrix() const
 {
     Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic> Ab(6 * _dof, 6 * _dof);
-    Ab.setZero();
+    //Ab.setZero(); // wrong! Mueller defines unit identity matrix
+    Ab.setIdentity();
 
     Eigen::Matrix<float, 6, 6> Ad_block;
 

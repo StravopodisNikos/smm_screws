@@ -505,7 +505,9 @@ void ScrewsDynamicsNdof::computeBodyInertiaFromSpatial(BodyFrameSelection body_f
     for (int i = 0; i < _dof; ++i) {
 
         const Eigen::Isometry3f& C_i =
-            (body_frame == BodyFrameSelection::JOINT) ? _g[i] : _gl[i];
+            //(body_frame == BodyFrameSelection::JOINT) ? _g[i] : _gl[i];
+            (body_frame == BodyFrameSelection::JOINT) ? *(_ptr2abstract_ndof->gsai_test_ptr[i])
+                                                      : *(_ptr2abstract_ndof->gsli_test_ptr[i]);
 
         const Eigen::Matrix<float, 6, 6>& M_s_i = _Mis[i];
 
